@@ -1,0 +1,30 @@
+{
+ "name": "CC415 · Modelo 3D",
+ "short_name": "CC415 3D",
+ "description": "Ortomosaico em 3D com o eixo e o estaqueamento de Rebouças",
+ "start_url": "./",
+ "scope": "./",
+ "display": "fullscreen",
+ "orientation": "any",
+ "background_color": "#0a2540",
+ "theme_color": "#0a2540",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "id": "/obra3d/"
+}
