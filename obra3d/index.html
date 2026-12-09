@@ -67,7 +67,7 @@ input[type=text]:focus{outline:2px solid var(--sky)}
 <div class="panel" id="panel">
   <a class="back" href="/">← ZNL Hub</a>
   <h1>PR990 em 3D</h1>
-  <p class="sub">Ortomosaico ~0,24 m/px sobre relevo Copernicus 30 m · Eixo Rebouças</p>
+  <p class="sub">Ortomosaico até ~0,12 m/px (aproxime para carregar) sobre relevo Copernicus 30 m · Eixo Rebouças</p>
   <button id="toggle" aria-expanded="true">Opções</button>
   <div class="body">
     <h2>Estaqueamento</h2>
@@ -75,6 +75,7 @@ input[type=text]:focus{outline:2px solid var(--sky)}
     <div class="row"><input id="est" type="text" placeholder="ex.: 245 ou 158+1,38" autocomplete="off"><button class="go" id="estGo">Ir</button></div>
     <div class="err" id="estErr"></div>
     <label class="chk"><input type="checkbox" id="eixo" checked> Eixo e estacas</label>
+    <label class="chk"><input type="checkbox" id="rot" checked> Número das estacas</label>
 
     <h2>Vista</h2>
     <label for="ex">Exagero vertical</label>
@@ -1296,6 +1297,37 @@ M.tiles.forEach(tl => {
   img.src = 'data:image/webp;base64,' + tl.d;
 });
 
+/* ---------- alta resolução perto da câmera (só na versão do hub) ---------- */
+const HD = {"base":"hd/","tile":250.0,"tiles":[[4,6],[5,6],[4,7],[5,7],[6,7],[7,7],[6,8],[7,8],[8,8],[9,8],[7,9],[8,9],[9,9],[10,9],[11,9],[9,10],[10,10],[11,10],[12,10],[13,10],[14,10],[15,10],[16,10],[17,10],[18,10],[11,11],[12,11],[13,11],[14,11],[15,11],[16,11],[17,11],[18,11],[19,11],[20,11],[21,11],[19,12],[20,12],[21,12],[22,12],[23,12],[24,12],[25,12],[24,13],[25,13],[26,13],[27,13],[26,14],[27,14],[28,14],[29,14],[30,14],[31,14],[28,15],[29,15],[30,15],[31,15],[32,15],[33,15],[34,15],[32,16],[33,16],[34,16],[35,16],[36,16],[37,16],[36,17],[37,17],[38,17],[39,17],[38,18],[39,18],[40,18],[41,18],[39,19],[40,19],[41,19],[42,19],[43,19],[42,20],[43,20],[44,20],[45,20],[46,20],[44,21],[45,21],[46,21],[47,21],[48,21],[47,22],[48,22],[49,22],[50,22],[49,23],[50,23],[51,23]]};
+const hdLoaded = new Map(); let hdBusy = 0;
+function updateHD() {
+  if (!HD || !orthoGroup.visible) return;
+  const per = Math.round(HD.tile / M.res), MAX = MOBILE ? 8 : 16, R = MOBILE ? 600 : 900;
+  const want = HD.tiles.map(([i, j]) => {
+    const x = M.x0 + (i + 0.5) * HD.tile - cx, z = -(M.y1 - (j + 0.5) * HD.tile - cy);
+    const y = hAt(Math.round((i + 0.5) * per), Math.round((j + 0.5) * per)) * exag;
+    return {k: i + '_' + j, i, j, d: Math.hypot(cam.position.x - x, cam.position.y - y, cam.position.z - z)};
+  }).filter(t => t.d < R).sort((a, b) => a.d - b.d).slice(0, MAX);
+  const keep = new Set(want.map(t => t.k));
+  for (const [k, o] of hdLoaded) if (!keep.has(k) && o.mesh) {
+    orthoGroup.remove(o.mesh); o.mesh.geometry.dispose(); o.mesh.material.map && o.mesh.material.map.dispose(); o.mesh.material.dispose();
+    const ix = meshes.indexOf(o.mesh); if (ix >= 0) meshes.splice(ix, 1); hdLoaded.delete(k);
+  }
+  for (const t of want) {
+    if (hdLoaded.has(t.k) || hdBusy >= 3) continue;
+    hdLoaded.set(t.k, {}); hdBusy++;
+    new THREE.TextureLoader().load(HD.base + t.k + '.webp', tex => {
+      hdBusy--;
+      const o = hdLoaded.get(t.k); if (!o) { tex.dispose(); return; }
+      tex.encoding = THREE.sRGBEncoding; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const g = gridGeom(t.i * per, t.j * per, per + 1, per + 1, 1, true);
+      const mat = new THREE.MeshLambertMaterial({map: tex, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide});
+      const m = new THREE.Mesh(g, mat); m.userData.lift = 0.35; applyExag(g, 0.35, true);
+      o.mesh = m; meshes.push(m); orthoGroup.add(m);
+    }, undefined, () => { hdBusy--; hdLoaded.delete(t.k); });
+  }
+}
+
 /* ---------- eixo e estacas ---------- */
 const eixoGroup = new THREE.Group(); scene.add(eixoGroup);
 // polilinha densificada a cada ~5 m
@@ -1332,11 +1364,41 @@ const inteiras = EIXO.filter(p => !p.aux && (!p.desc || p.nome === '0')).map(p =
 const postInt = makePosts(inteiras, 0xffffff, 5);
 eixoGroup.add(postInt); posts.push(postInt);
 
+// número das estacas: aparecem mais conforme a câmera se aproxima
+const labels = [];
+function textSprite(txt) {
+  const c = document.createElement('canvas'), x = c.getContext('2d'), fs = 34, font = '600 ' + fs + 'px Segoe UI, system-ui, sans-serif';
+  x.font = font; const w = Math.ceil(x.measureText(txt).width) + 20; c.width = w; c.height = fs + 14;
+  x.font = font; x.fillStyle = 'rgba(255,255,255,.93)';
+  if (x.roundRect) { x.beginPath(); x.roundRect(0, 0, w, c.height, 8); x.fill(); } else x.fillRect(0, 0, w, c.height);
+  x.fillStyle = '#0a2540'; x.textBaseline = 'middle'; x.fillText(txt, 10, c.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: tex, depthTest: false, sizeAttenuation: false, transparent: true}));
+  sp.renderOrder = 10; sp.center.set(0.5, 0); sp.userData.aspect = w / c.height; return sp;
+}
+inteiras.forEach(p => {
+  const e = Math.round(p.dist / 20), sp = textSprite(String(e));
+  sp.userData.p = p; sp.userData.every = e % 50 === 0 ? 50 : e % 10 === 0 ? 10 : e % 5 === 0 ? 5 : 1;
+  sp.visible = false; labels.push(sp); eixoGroup.add(sp);
+});
+let showLab = true;
+const tmpV = new THREE.Vector3();
+function updateLabels() {
+  const lh = MOBILE ? 0.032 : 0.026;
+  for (const sp of labels) {
+    const d = tmpV.copy(sp.position).distanceTo(cam.position), ev = sp.userData.every;
+    sp.visible = showLab && (ev === 50 || (ev >= 10 && d < 3500) || (ev >= 5 && d < 1100) || d < 450);
+    if (sp.visible) sp.scale.set(lh * sp.userData.aspect, lh, 1);
+  }
+}
+
 function placeEixo() {
   exagObjs.forEach(o => applyExag(o.geometry, o.userData.lift, false));
   posts.forEach(o => { const g = o.geometry, p = g.attributes.position.array, b = g.userData.base, t = g.userData.top;
     for (let i = 0; i < t.length; i++) { p[i*6+1] = b[i*2] * exag + 1; p[i*6+4] = b[i*2] * exag + 1 + t[i]; }
     g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); });
+  labels.forEach(sp => { const p = sp.userData.p, top = sp.userData.every >= 10 ? 14 : 5;
+    sp.position.set(lx(p.E), hBil(p.E, p.N) * exag + 1 + top, lz(p.N)); });
 }
 function setExag(v) {
   exag = v; $('exv').textContent = v + '×';
@@ -1392,6 +1454,7 @@ $('ex').addEventListener('input', e => setExag(+e.target.value));
 $('base').addEventListener('change', e => { baseMesh.visible = e.target.checked; });
 $('orto').addEventListener('change', e => { orthoGroup.visible = e.target.checked; });
 $('eixo').addEventListener('change', e => { eixoGroup.visible = e.target.checked; });
+$('rot').addEventListener('change', e => { showLab = e.target.checked; updateLabels(); });
 $('vAll').onclick = vAll; $('vTop').onclick = vTop;
 $('vA').onclick = () => goDist(0, 450);
 $('vB').onclick = () => goDist(EIXO[EIXO.length - 1].dist, 450);
@@ -1421,7 +1484,8 @@ vAll();
 if (MOBILE) { $('pick').textContent = 'Toque no terreno para medir'; document.querySelector('.hint').textContent = 'Um dedo move, dois dedos giram e dão zoom. Toque no terreno para ler estaca, afastamento e cota.'; }
 if (innerWidth <= 600) { $('panel').classList.add('closed'); $('toggle').setAttribute('aria-expanded', 'false'); }
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-const loop = () => { ctl.update(); renderer.render(scene, cam); requestAnimationFrame(loop); };
+let fr = 0;
+const loop = () => { ctl.update(); if (fr % 6 === 0) updateLabels(); if (fr % 20 === 0) updateHD(); fr++; renderer.render(scene, cam); requestAnimationFrame(loop); };
 loop();
 }
 </script>
