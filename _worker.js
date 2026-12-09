@@ -28,7 +28,7 @@ const DEFAULT_TOOLS = [
   { id: "gods-eye-view", name: "God's Eye View", url: "gods-eye-view.html",
     desc: "Globo 3D com aviões, navios, satélites e câmeras ao vivo. Roda no seu computador e abre também no celular (Tailscale).", tag: "externo", status: "on" },
   { id: "obra3d", name: "Modelo 3D PR990", url: "obra3d/",
-    desc: "Ortomosaico da PR-990 em 3D (até ~5 cm/px ao aproximar) com o eixo e as estacas até a 642+15,80: ir para estaca, estaca/afastamento/cota no toque. Instala no celular.", tag: "app", status: "on" },
+    desc: "PR-990 em 3D pelo projeto (greide, taludes, superelevação) com o ortomosaico até ~5 cm/px e as estacas até a 642+15,80: cota, greide e corte/aterro no toque. Instala no celular.", tag: "app", status: "on" },
   { id: "conversor-txt", name: "Conversor TXT", url: "conversor-txt.html",
     desc: "Converte TXT de pontos (estação total/GPS) para o padrão rachão: Nº;DESCRIÇÃO;Y;X;Z com vírgula decimal. Vários arquivos de uma vez.", tag: "utilitário", status: "on" },
   { id: "mister-dm", name: "Mister Download Manager", url: "https://github.com/anefzaoui/misterdownloadmanager/releases/latest",
