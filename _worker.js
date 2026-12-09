@@ -27,7 +27,7 @@ const DEFAULT_TOOLS = [
     desc: "Abre DWG/DXF no navegador: medidas com snap, handles, coordenadas, camadas e conversão para AutoCAD 2010/2013.", tag: "utilitário", status: "on" },
   { id: "gods-eye-view", name: "God's Eye View", url: "gods-eye-view.html",
     desc: "Globo 3D com aviões, navios, satélites e câmeras ao vivo. Roda no seu computador e abre também no celular (Tailscale).", tag: "externo", status: "on" },
-  { id: "obra3d", name: "Modelo 3D CC415", url: "obra3d/",
+  { id: "obra3d", name: "Modelo 3D PR990", url: "obra3d/",
     desc: "Ortomosaico do trecho em 3D com o eixo e o estaqueamento de Rebouças: ir para estaca, estaca/afastamento/cota no toque. Instala no celular e abre offline.", tag: "app", status: "on" },
   { id: "conversor-txt", name: "Conversor TXT", url: "conversor-txt.html",
     desc: "Converte TXT de pontos (estação total/GPS) para o padrão rachão: Nº;DESCRIÇÃO;Y;X;Z com vírgula decimal. Vários arquivos de uma vez.", tag: "utilitário", status: "on" },
@@ -204,6 +204,11 @@ export default {
       if (request.method === "GET") {
         let saved = await env.HUB_KV.get("tools", "json");
         if (!Array.isArray(saved)) return json({ tools: DEFAULT_TOOLS });
+        // módulos padrão que mudaram de nome: atualiza a lista salva só se o nome ainda for o antigo
+        const RENOMEADOS = { obra3d: ["Modelo 3D CC415", "Modelo 3D PR990"] };
+        let renomeou = false;
+        saved = saved.map(t => { const r = RENOMEADOS[t.id]; if (r && t.name === r[0]) { renomeou = true; return { ...t, name: r[1] }; } return t; });
+        if (renomeou) await env.HUB_KV.put("tools", JSON.stringify(saved));
         // acrescenta, uma única vez, módulos padrão novos que ainda não estão na lista salva
         const seen = (await env.HUB_KV.get("seen_defaults", "json")) || LEGACY_DEFAULT_IDS;
         const fresh = DEFAULT_TOOLS.filter(d => !seen.includes(d.id) &&

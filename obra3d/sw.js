@@ -1,6 +1,6 @@
-// Modelo 3D CC415: guarda o app no aparelho para abrir offline.
+// Modelo 3D PR990: guarda o app no aparelho para abrir offline.
 // Mude VERSAO sempre que o index.html for atualizado, para o celular baixar a versão nova.
-const VERSAO = 'obra3d-v1';
+const VERSAO = 'obra3d-v2';
 const LEVES = ['manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 async function guardarIndex(cache) {
