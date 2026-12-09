@@ -1,7 +1,7 @@
 // Modelo 3D PR990: guarda o app no aparelho para abrir offline.
 // Os ladrilhos da imagem (t/) ficam guardados à medida que você navega.
 // Mude VERSAO sempre que o index.html for atualizado, para o celular baixar a versão nova.
-const VERSAO = 'obra3d-v8';
+const VERSAO = 'obra3d-v9';
 const LADRILHOS = 'obra3d-tiles-2';
 const LEVES = ['manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
