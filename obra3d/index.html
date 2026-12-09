@@ -1303,12 +1303,17 @@ function applyExag(g, lift, normals) {
   for (let i = 0; i < b.length; i++) p[i*3+1] = b[i] * exag + lift - (dr ? dr[i] : 0);
   g.attributes.position.needsUpdate = true; if (normals) g.computeVertexNormals(); g.computeBoundingSphere(); g.computeBoundingBox();
 }
-function gridEN(e0, n1, size, step, uv, skirt) {
-  const n = Math.round(size / step) + 1, pos = new Float32Array(n * n * 3), base = new Float32Array(n * n), uvs = uv ? new Float32Array(n * n * 2) : null;
+function gridEN(e0, n1, size, step, uv, skirt, mode) {
+  const n = Math.round(size / step) + 1, pos = new Float32Array(n * n * 3), base = new Float32Array(n * n), uvs = uv ? new Float32Array(n * n * 2) : null, hid = new Float32Array(n * n);
   let k = 0;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++, k++) {
     const E = e0 + c * step, N = n1 - r * step;
-    pos[k*3] = lx(E); pos[k*3+2] = lz(N); base[k] = hBil(E, N);
+    pos[k*3] = lx(E); pos[k*3+2] = lz(N);
+    if (mode === 'hide') {
+      base[k] = hDem(E, N);
+      const p = axisLocal(E, N);
+      hid[k] = p && p.t >= 0 && p.t <= 1 && p.i > 0 && p.i < C.axis.length - 2 && Math.abs(p.o) < C.band - step - 0.5 ? 1 : 0;
+    } else base[k] = hBil(E, N);
     if (uv) { uvs[k*2] = c / (n - 1); uvs[k*2+1] = 1 - r / (n - 1); }
   }
   const idx = new (n * n > 65535 ? Uint32Array : Uint16Array)((n - 1) * (n - 1) * 6); let q = 0;
@@ -1317,6 +1322,7 @@ function gridEN(e0, n1, size, step, uv, skirt) {
   if (!skirt) {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     if (uv) g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    g.setAttribute('hide', new THREE.BufferAttribute(hid, 1));
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.userData.base = base;
     return g;
   }
@@ -1327,12 +1333,12 @@ function gridEN(e0, n1, size, step, uv, skirt) {
   for (let c = n - 2; c >= 0; c--) ring.push((n - 1) * n + c);
   for (let r = n - 2; r >= 1; r--) ring.push(r * n);
   const m = n * n, rl = ring.length;
-  const P = new Float32Array((m + rl) * 3), Bs = new Float32Array(m + rl), U = new Float32Array((m + rl) * 2), D = new Float32Array(m + rl);
-  P.set(pos); Bs.set(base); U.set(uvs);
-  ring.forEach((v, k) => { P[(m+k)*3] = pos[v*3]; P[(m+k)*3+2] = pos[v*3+2]; Bs[m+k] = base[v]; U[(m+k)*2] = uvs[v*2]; U[(m+k)*2+1] = uvs[v*2+1]; D[m+k] = skirt; });
+  const P = new Float32Array((m + rl) * 3), Bs = new Float32Array(m + rl), U = new Float32Array((m + rl) * 2), D = new Float32Array(m + rl), HI = new Float32Array(m + rl);
+  P.set(pos); Bs.set(base); U.set(uvs); HI.set(hid);
+  ring.forEach((v, k) => { P[(m+k)*3] = pos[v*3]; P[(m+k)*3+2] = pos[v*3+2]; Bs[m+k] = base[v]; HI[m+k] = hid[v]; U[(m+k)*2] = uvs[v*2]; U[(m+k)*2+1] = uvs[v*2+1]; D[m+k] = skirt; });
   const I = new Uint32Array(idx.length + rl * 6); I.set(idx); let w = idx.length;
   for (let k = 0; k < rl; k++) { const a = ring[k], b = ring[(k + 1) % rl], a2 = m + k, b2 = m + (k + 1) % rl; I[w++] = a; I[w++] = a2; I[w++] = b; I[w++] = b; I[w++] = a2; I[w++] = b2; }
-  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setAttribute('hide', new THREE.BufferAttribute(HI, 1));
   g.setIndex(new THREE.BufferAttribute(I, 1)); g.userData.base = Bs; g.userData.drop = D;
   return g;
 }
@@ -1360,6 +1366,58 @@ let baseMesh;
   baseMesh = new THREE.Mesh(g, bmat);
   baseMesh.userData.lift = -0.8; scene.add(baseMesh); }
 
+/* ---------- rodovia: pedaços de 50 m feitos pelas seções de projeto ---------- */
+// a imagem de cada ladrilho é projetada sobre eles (pista, bordos e off-sets exatos)
+const RCH = [];
+{
+  const NP = C.np, CH = 10, TX0_ = TL.x0, TYT_ = TL.yt;
+  for (let c0 = 0; c0 < C.axis.length - 1; c0 += CH) {
+    const c1 = Math.min(c0 + CH, C.axis.length - 1), n = c1 - c0 + 1;
+    const pos = new Float32Array(n * NP * 3), base = new Float32Array(n * NP), wxy = new Float32Array(n * NP * 2), uv0 = new Float32Array(n * NP * 2);
+    let e0 = Infinity, e1 = -Infinity, n0 = Infinity, n1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const si = c0 + i, [E, N] = C.axis[si], [nx_, ny_] = C.nrm[si];
+      for (let j = 0; j < NP; j++) {
+        const k = i * NP + j, o = C.off[si][j], X = E + o * nx_, Y = N + o * ny_;
+        pos[k*3] = lx(X); pos[k*3+2] = lz(Y); base[k] = C.z[si][j];
+        wxy[k*2] = X - TX0_; wxy[k*2+1] = TYT_ - Y;
+        e0 = Math.min(e0, X); e1 = Math.max(e1, X); n0 = Math.min(n0, Y); n1 = Math.max(n1, Y);
+      }
+    }
+    const idx = [];
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < NP - 1; j++) { const a = i * NP + j, b2 = a + 1, d = a + NP, e = d + 1; idx.push(a, b2, d, b2, e, d); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('wxy', new THREE.BufferAttribute(wxy, 2));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv0, 2));
+    g.setIndex(idx); g.userData.base = base;
+    RCH.push({g, e0, e1, n0, n1});
+  }
+}
+const chunksIn = n => RCH.filter(c => c.e1 >= n.e0 && c.e0 <= n.e0 + n.s && c.n1 >= n.n1 - n.s && c.n0 <= n.n1);
+// material do ladrilho projetado na rodovia: a imagem é lida pela posição (E, N), só dentro do quadrado do ladrilho
+function roadMat(n) {
+  const m = new THREE.MeshLambertMaterial({map: n.tex, alphaTest: 0.5, side: THREE.DoubleSide});
+  const uT = {value: new THREE.Vector3(n.e0 - TL.x0, TL.yt - n.n1, n.s)};
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uT = uT;
+    sh.vertexShader = 'attribute vec2 wxy;\nvarying vec2 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = wxy;');
+    sh.fragmentShader = 'uniform vec3 uT;\nvarying vec2 vW;\n' + sh.fragmentShader
+      .replace('void main() {', 'void main() {\nvec2 tuv = vec2((vW.x - uT.x) / uT.z, 1.0 - (vW.y - uT.y) / uT.z);\nif (tuv.x < 0.0 || tuv.x > 1.0 || tuv.y < 0.0 || tuv.y > 1.0) discard;')
+      .replace('#include <map_fragment>', 'diffuseColor *= texture2D( map, tuv );');
+  };
+  m.customProgramCacheKey = () => 'road';
+  return m;
+}
+// terreno do ladrilho some dentro da faixa da rodovia
+function hideMat(m) {
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute float hide;\nvarying float vHide;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHide = hide;');
+    sh.fragmentShader = 'varying float vHide;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (vHide > 0.5) discard;');
+  };
+  m.customProgramCacheKey = () => 'hide';
+  return m;
+}
+
 /* ---------- ortomosaico em níveis (quadtree): nítido perto, leve longe ---------- */
 // nível z: lado = S0 / 2^z metros, 512 px por ladrilho (z6 = 25 m → ~5 cm/px)
 const S0 = TL.s0, TX0 = TL.x0, TYT = TL.yt, ZMAX = TL.zmax, PX = TL.px;
@@ -1377,9 +1435,12 @@ function node(z, i, j) {
 const exists = (z, i, j) => HAS.has(z + '/' + i + '_' + j);
 function buildMesh(n) {
   // passo da malha cai nos nós do relevo (10 m) para não abrir fresta entre níveis
-  const step = n.s <= 25 ? 1 : n.s <= 50 ? 2 : n.s <= 100 ? 5 : 10;
-  const g = gridEN(n.e0, n.n1, n.s, step, true, Math.min(4, 0.6 + n.s / 200));
+  const step = n.s >= 50 ? 10 : 5;
+  const road = chunksIn(n).length > 0;
+  const g = gridEN(n.e0, n.n1, n.s, step, true, Math.min(4, 0.6 + n.s / 200), road ? 'hide' : 'drape');
   const mat = new THREE.MeshLambertMaterial({map: n.tex, alphaTest: 0.5, side: THREE.DoubleSide});
+  if (road) hideMat(mat);
+  n.cm = road ? chunksIn(n).map(c => { const cm = new THREE.Mesh(c.g, roadMat(n)); cm.userData.road = true; cm.userData.node = n; cm.visible = false; orthoGroup.add(cm); return cm; }) : [];
   const m = new THREE.Mesh(g, mat); m.userData.lift = 0.25; m.userData.node = n;
   applyExag(g, m.userData.lift, true); m.visible = false; orthoGroup.add(m); n.mesh = m;
 }
@@ -1396,6 +1457,7 @@ function load(n) {
 function pump() { queue.sort((a, b) => b.pri - a.pri); while (loading < MAXLOAD && queue.length) { const q = queue.shift(); if (q.n.state === 0) load(q.n); } }
 function unload(n) {
   if (n.mesh) { orthoGroup.remove(n.mesh); n.mesh.geometry.dispose(); n.mesh.material.dispose(); n.mesh = null; }
+  if (n.cm) { n.cm.forEach(m => { orthoGroup.remove(m); m.material.dispose(); }); n.cm = []; }
   if (n.tex) { n.tex.dispose(); n.tex = null; } n.state = 0;
 }
 const frus = new THREE.Frustum(), pm = new THREE.Matrix4(), box = new THREE.Box3(), cp = new THREE.Vector3();
@@ -1431,7 +1493,7 @@ function updateTiles() {
   const out = [];
   if (orthoGroup.visible) roots.forEach(r => { if (!select(r, out, kf)) { if (r.state === 0 && !queue.some(q => q.n === r)) queue.push({n: r, pri: 2000}); } });
   const show = new Set(out);
-  nodes.forEach(n => { if (n.mesh) n.mesh.visible = show.has(n); });
+  nodes.forEach(n => { if (n.mesh) n.mesh.visible = show.has(n); if (n.cm) n.cm.forEach(m => { m.visible = show.has(n); }); });
   // memória: descarta os ladrilhos não usados há mais tempo (o nível 0 fica sempre)
   const live = [...nodes.values()].filter(n => n.state === 2 && n.z > 0);
   if (live.length > MAXTEX) { live.sort((a, b) => a.used - b.used); live.slice(0, live.length - MAXTEX).forEach(n => { if (!show.has(n)) unload(n); }); }
@@ -1486,7 +1548,7 @@ for (let k = 0; k < EIXO.length - 1; k++) {
   for (let s = 0; s < n; s++) { const t = s / n; dense.push({E: a.E + (b.E - a.E) * t, N: a.N + (b.N - a.N) * t, dist: a.dist + len * t}); }
 }
 { const z = EIXO[EIXO.length - 1]; dense.push({E: z.E, N: z.N, dist: z.dist}); }
-const LIFT_EIXO = 0.12;
+const LIFT_EIXO = 0.35;
 // fita fina (0,30 m) sobre o terreno + linha de 1 pixel para ver de longe
 { const W = 0.15, n = dense.length, pos = new Float32Array(n * 6), base = new Float32Array(n * 2), idx = [];
   const lp = new Float32Array(n * 3), lb = new Float32Array(n);
@@ -1536,7 +1598,7 @@ inteiras.forEach(p => {
 function placeEixo() {
   exagObjs.forEach(o => applyExag(o.geometry, o.userData.lift, false));
   posts.forEach(o => { const g = o.geometry, p = g.attributes.position.array, b = g.userData.base, t = g.userData.top;
-    for (let i = 0; i < t.length; i++) { p[i*6+1] = b[i*2] * exag + 0.1; p[i*6+4] = b[i*2] * exag + 0.1 + t[i]; }
+    for (let i = 0; i < t.length; i++) { p[i*6+1] = b[i*2] * exag + 0.3; p[i*6+4] = b[i*2] * exag + 0.3 + t[i]; }
     g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); });
   labels.forEach(s => { const p = s.userData.p, top = s.userData.every >= 10 ? 14 : 5;
     s.position.set(lx(p.E), hBil(p.E, p.N) * exag + 1 + top, lz(p.N)); });
@@ -1546,6 +1608,7 @@ function setExag(v) {
   corrMeshes.forEach(m => applyExag(m.geometry, m.userData.lift, true));
   applyExag(baseMesh.geometry, baseMesh.userData.lift, true);
   nodes.forEach(n => { if (n.mesh) applyExag(n.mesh.geometry, n.mesh.userData.lift, true); });
+  RCH.forEach(c => applyExag(c.g, 0.25, true));
   placeEixo(); needUpd = true;
 }
 let showLab = true;
